@@ -11,19 +11,16 @@ SESSION_STRING = os.environ['SESSION_STRING']
 raw_target = os.environ['TARGET_CHAT'].strip()
 TARGET_CHAT = int(raw_target) if raw_target.lstrip('-').isdigit() else raw_target
 
-# 👇 여기 따옴표 안의 문구만 모모가 보낼 내용으로 바꿔줘!
-MESSAGES = [
-    "5개 브라우저 실제 상태 점검하고 응모 계속 진행해줘.",
-    "5개 브라우저 실제 상태 점검하고 응모 유휴 상태 없이 진행해",
-    "유휴 없이 응모 속행해",
-]
+# Secrets에서 줄바꿈 기준으로 메시지 목록 불러오기
+MESSAGES = [line.strip() for line in os.environ['MESSAGES'].splitlines() if line.strip()]
 
 async def main():
-    await asyncio.sleep(random.randint(0, 60))
+    await asyncio.sleep(random.randint(0, 15))
     async with TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH) as client:
         msg = random.choice(MESSAGES)
         await client.send_message(TARGET_CHAT, msg)
-        print(f"전송 완료: {msg}")
+        # 공개 로그에 메시지 내용이 남지 않도록 완료 여부만 출력
+        print("전송 완료!")
 
 if __name__ == '__main__':
     asyncio.run(main())
