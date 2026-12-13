@@ -1,0 +1,20 @@
+name: Cloudflare Dispatch Probe
+run-name: Cloudflare probe at ${{ inputs.scheduled_at }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      scheduled_at:
+        description: Cloudflare scheduled UTC time
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Write diagnostic marker
+        run: echo "CLOUDFLARE_DISPATCH_PROBE_OK"
