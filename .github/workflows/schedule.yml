@@ -2,7 +2,7 @@ name: Telegram Auto Sender
 
 on:
   schedule:
-    - cron: '*/18 * * * *'
+    - cron: '*/15 * * * *'
   workflow_dispatch:
 
 jobs:
