@@ -2,20 +2,118 @@ name: Telegram Auto Sender
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Scheduled delivery, family verification without sending, or one family test'
+        type: choice
+        default: scheduled
+        options:
+          - scheduled
+          - verify_family
+          - test_a
+          - test_b
+
+permissions:
+  contents: read
 
 jobs:
   send-message:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: pip install telethon
-      - env:
+      - name: Send existing owner message
+        if: inputs.mode == 'scheduled' || inputs.mode == ''
+        env:
           API_ID: ${{ secrets.API_ID }}
           API_HASH: ${{ secrets.API_HASH }}
           SESSION_STRING: ${{ secrets.SESSION_STRING }}
           TARGET_CHAT: ${{ secrets.TARGET_CHAT }}
           MESSAGES: ${{ secrets.MESSAGES }}
         run: python send.py
+      - name: Verify or send family messages
+        if: ${{ !cancelled() && (inputs.mode == 'verify_family' || inputs.mode == 'test_a' || inputs.mode == 'test_b' || vars.A_ENABLED == 'true' || vars.B_ENABLED == 'true') }}
+        env:
+          MODE: ${{ inputs.mode }}
+          A_ENABLED: ${{ vars.A_ENABLED }}
+          B_ENABLED: ${{ vars.B_ENABLED }}
+          A_API_ID: ${{ secrets.A_API_ID }}
+          A_API_HASH: ${{ secrets.A_API_HASH }}
+          A_SESSION_STRING: ${{ secrets.A_SESSION_STRING }}
+          A_SENDER_ID: ${{ secrets.A_SENDER_ID }}
+          A_TARGET_CHAT: ${{ secrets.A_TARGET_CHAT }}
+          A_MESSAGES: ${{ secrets.A_MESSAGES }}
+          B_API_ID: ${{ secrets.B_API_ID }}
+          B_API_HASH: ${{ secrets.B_API_HASH }}
+          B_SESSION_STRING: ${{ secrets.B_SESSION_STRING }}
+          B_SENDER_ID: ${{ secrets.B_SENDER_ID }}
+          B_TARGET_CHAT: ${{ secrets.B_TARGET_CHAT }}
+          B_MESSAGES: ${{ secrets.B_MESSAGES }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import asyncio, logging, os, random
+          from telethon import TelegramClient
+          from telethon.sessions import StringSession
+          from telethon.tl.types import User
+          logging.disable(logging.CRITICAL)
+
+          mode = os.environ.get('MODE') or 'scheduled'
+          bot = 'instinct_telegram_bot'
+          fields = ('API_ID', 'API_HASH', 'SESSION_STRING', 'SENDER_ID', 'TARGET_CHAT')
+
+          async def process(slot):
+              config = {k: os.environ.get(slot + '_' + k, '').strip() for k in fields}
+              if not all(config.values()):
+                  raise ValueError('Missing configuration')
+              if config['TARGET_CHAT'].lower() != '@' + bot:
+                  raise ValueError('Destination does not match the verified bot')
+              if mode == 'scheduled':
+                  texts = os.environ.get(slot + '_MESSAGES', '').splitlines()
+                  texts = [text.strip() for text in texts if text.strip()]
+                  if not texts:
+                      raise ValueError('Missing message')
+              client = TelegramClient(StringSession(config['SESSION_STRING']), int(config['API_ID']), config['API_HASH'])
+              try:
+                  await client.connect()
+                  me = await client.get_me()
+                  if not isinstance(me, User) or me.bot or me.id != int(config['SENDER_ID']):
+                      raise ValueError('Sender identity mismatch')
+                  peer = await client.get_entity(config['TARGET_CHAT'])
+                  if not isinstance(peer, User) or not peer.bot or (peer.username or '').lower() != bot:
+                      raise ValueError('Destination identity mismatch')
+                  if mode == 'verify_family':
+                      print(slot + ': sender and destination verified; nothing sent')
+                      return
+                  text = random.choice(texts) if mode == 'scheduled' else '인스팅트 자동 발송 연결 확인용 테스트 메시지입니다.'
+                  await client.send_message(peer, text, parse_mode=None)
+                  print(slot + ': Telegram accepted one message')
+              finally:
+                  await client.disconnect()
+
+          async def main():
+              if mode == 'scheduled':
+                  slots = [s for s in ('A', 'B') if os.environ.get(s + '_ENABLED') == 'true']
+              elif mode == 'verify_family':
+                  slots = ['A', 'B']
+              elif mode in ('test_a', 'test_b'):
+                  slots = [mode[-1].upper()]
+              else:
+                  raise SystemExit('Unknown mode; nothing sent')
+              failures = []
+              for slot in slots:
+                  try:
+                      await asyncio.wait_for(process(slot), timeout=45)
+                  except Exception as exc:
+                      print(slot + ': failed (' + type(exc).__name__ + ')')
+                      failures.append(slot)
+              if failures:
+                  raise SystemExit(1)
+
+          asyncio.run(main())
+          PY
